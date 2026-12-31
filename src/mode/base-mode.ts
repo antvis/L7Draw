@@ -41,6 +41,8 @@ export abstract class BaseMode<
   O extends IBaseModeOptions = IBaseModeOptions,
 > extends EventEmitter<DrawEvent | keyof typeof DrawEvent> {
   public static instances: BaseMode[] = [];
+  // Mousetrap 的绑定由整个页面共享，只让当前操作的绘制器接收快捷键。
+  private static keyboardOwner?: BaseMode;
   /**
    * L7 场景实例，在构造器中传入
    */
@@ -250,6 +252,7 @@ export abstract class BaseMode<
     this.on(DrawEvent.Edit, this.emitChangeEvent);
     this.on(DrawEvent.Remove, this.emitChangeEvent);
     this.on(DrawEvent.Clear, this.emitChangeEvent);
+    this.on(DrawEvent.AddNode, this.bindKeyboardEvent);
     this.on(DrawEvent.AddNode, this.saveHistory);
     this.on(DrawEvent.RemoveNode, this.emitChangeEvent);
     this.bindEmitSelectEvent(true);
@@ -306,6 +309,15 @@ export abstract class BaseMode<
 
   // 快捷键绑定
   bindKeyboardEvent() {
+    if (
+      !this.enabled ||
+      !this.options.keyboard ||
+      BaseMode.keyboardOwner === this
+    ) {
+      return;
+    }
+    BaseMode.keyboardOwner?.unbindKeyboardEvent();
+    BaseMode.keyboardOwner = this;
     const { revert, redo, remove } = this.options.keyboard || {};
     remove &&
       Mousetrap.bind(remove, () => {
@@ -319,6 +331,10 @@ export abstract class BaseMode<
 
   // 快捷键解绑
   unbindKeyboardEvent() {
+    if (BaseMode.keyboardOwner !== this) {
+      return;
+    }
+    BaseMode.keyboardOwner = undefined;
     const { revert, redo, remove } = this.options.keyboard || {};
     remove && Mousetrap.unbind(remove);
     if (this.options.history) {
@@ -342,6 +358,7 @@ export abstract class BaseMode<
    * 触发change事件，同时触发保存数据备份
    */
   emitChangeEvent() {
+    this.bindKeyboardEvent();
     this.emit(DrawEvent.Change, this.getData());
     this.saveHistory();
   }
@@ -594,6 +611,7 @@ export abstract class BaseMode<
    * 销毁当前Drawer
    */
   destroy() {
+    this.unbindKeyboardEvent();
     Object.values(this.render).forEach((render) => {
       render.destroy();
     });
